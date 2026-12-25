@@ -126,5 +126,5 @@ fn then_outcome_win(world: &mut ChessWorld, color: String) {
 
 fn main() {
     let features_path = format!("{}/tests/features", env!("CARGO_MANIFEST_DIR"));
-    futures::executor::block_on(ChessWorld::run(features_path));
+    futures_executor::block_on(ChessWorld::run(features_path));
 }

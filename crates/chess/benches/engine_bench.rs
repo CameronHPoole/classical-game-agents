@@ -39,6 +39,7 @@ fn bench_alpha_beta_ordering(c: &mut Criterion) {
             use_move_ordering: false,
             use_quiescence: false,
             use_tt: false,
+            use_pruning: false,
         };
         b.iter(|| {
             let mut s = Searcher::new(cfg.clone());
@@ -46,7 +47,7 @@ fn bench_alpha_beta_ordering(c: &mut Criterion) {
         })
     });
 
-    group.bench_function("ordered_ab_tt", |b| {
+    group.bench_function("ordered_ab_tt_pvs", |b| {
         let cfg = SearchConfig {
             max_depth: 4,
             time_limit: None,
@@ -54,6 +55,7 @@ fn bench_alpha_beta_ordering(c: &mut Criterion) {
             use_move_ordering: true,
             use_quiescence: false,
             use_tt: true,
+            use_pruning: true,
         };
         b.iter(|| {
             let mut s = Searcher::new(cfg.clone());
