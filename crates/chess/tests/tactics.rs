@@ -74,6 +74,7 @@ fn move_ordering_preserves_exact_alpha_beta_score_and_cuts_nodes() {
         use_move_ordering: false,
         use_quiescence: false,
         use_tt: false,
+        use_pruning: false,
     };
     let ordered_cfg = SearchConfig {
         use_move_ordering: true,

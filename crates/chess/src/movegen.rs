@@ -1,4 +1,4 @@
-//! Compact 16-bit move encoding, stack-allocated move list, and legal move generation.
+//! Compact 16-bit move encoding, stack-allocated move list, and move generation.
 
 use std::fmt;
 
@@ -9,7 +9,6 @@ use crate::bitboard::{
 use crate::board::Board;
 use crate::types::{CastleRights, Color, Piece, Square};
 
-/// Move flags stored in the top 4 bits of [`Move`].
 pub const FLAG_QUIET: u16 = 0;
 pub const FLAG_DOUBLE_PAWN: u16 = 1;
 pub const FLAG_KING_CASTLE: u16 = 2;
@@ -25,7 +24,7 @@ pub const FLAG_PROMO_CAP_B: u16 = 13;
 pub const FLAG_PROMO_CAP_R: u16 = 14;
 pub const FLAG_PROMO_CAP_Q: u16 = 15;
 
-/// Compact 16-bit chess move: bits 0..6 `from`, bits 6..12 `to`, bits 12..16 `flags`.
+/// Compact 16-bit move: bits 0..6 `from`, 6..12 `to`, 12..16 `flags`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Move(u16);
 
@@ -73,17 +72,6 @@ impl Move {
     }
 
     #[inline]
-    pub const fn is_double_pawn_push(self) -> bool {
-        self.flags() == FLAG_DOUBLE_PAWN
-    }
-
-    #[inline]
-    pub const fn is_castle(self) -> bool {
-        let f = self.flags();
-        f == FLAG_KING_CASTLE || f == FLAG_QUEEN_CASTLE
-    }
-
-    #[inline]
     pub const fn promotion_piece(self) -> Option<Piece> {
         if !self.is_promotion() {
             return None;
@@ -96,12 +84,15 @@ impl Move {
         })
     }
 
-    /// Format move in Universal Chess Interface (UCI) notation (e.g. `e2e4`, `e7e8q`).
     pub fn to_uci(self) -> String {
         if self.is_null() {
             return "0000".to_string();
         }
-        let mut s = format!("{}{}", self.from().to_algebraic(), self.to().to_algebraic());
+        let mut s = String::with_capacity(5);
+        s.push((b'a' + self.from().file()) as char);
+        s.push((b'1' + self.from().rank()) as char);
+        s.push((b'a' + self.to().file()) as char);
+        s.push((b'1' + self.to().rank()) as char);
         if let Some(promo) = self.promotion_piece() {
             s.push(promo.to_uci_promo_char());
         }
@@ -111,17 +102,17 @@ impl Move {
 
 impl fmt::Debug for Move {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.to_uci())
+        f.write_str(&self.to_uci())
     }
 }
 
 impl fmt::Display for Move {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.to_uci())
+        f.write_str(&self.to_uci())
     }
 }
 
-/// Fixed-capacity stack-allocated move list (zero heap allocations during search).
+/// Stack-allocated move list (zero heap allocations during search/perft).
 #[derive(Clone, Copy)]
 pub struct MoveList {
     moves: [Move; 256],
@@ -169,28 +160,34 @@ impl MoveList {
     pub fn as_mut_slice(&mut self) -> &mut [Move] {
         &mut self.moves[..self.len]
     }
-
-    pub fn iter(&self) -> std::slice::Iter<'_, Move> {
-        self.as_slice().iter()
-    }
 }
 
 #[inline]
-fn push_promotions(list: &mut MoveList, from: Square, to: Square, capture: bool) {
-    if capture {
-        list.push(Move::new(from, to, FLAG_PROMO_CAP_Q));
-        list.push(Move::new(from, to, FLAG_PROMO_CAP_R));
-        list.push(Move::new(from, to, FLAG_PROMO_CAP_B));
-        list.push(Move::new(from, to, FLAG_PROMO_CAP_N));
+fn push_promos(list: &mut MoveList, from: Square, to: Square, capture: bool) {
+    let base = if capture {
+        FLAG_PROMO_CAP_N
     } else {
-        list.push(Move::new(from, to, FLAG_PROMO_Q));
-        list.push(Move::new(from, to, FLAG_PROMO_R));
-        list.push(Move::new(from, to, FLAG_PROMO_B));
-        list.push(Move::new(from, to, FLAG_PROMO_N));
+        FLAG_PROMO_N
+    };
+    list.push(Move::new(from, to, base + 3)); // Q
+    list.push(Move::new(from, to, base + 2)); // R
+    list.push(Move::new(from, to, base + 1)); // B
+    list.push(Move::new(from, to, base)); // N
+}
+
+#[inline]
+fn push_targets(list: &mut MoveList, from: Square, mut targets: Bitboard, enemy: Bitboard) {
+    while let Some(to) = targets.pop_lsb() {
+        let flag = if enemy.contains(to) {
+            FLAG_CAPTURE
+        } else {
+            FLAG_QUIET
+        };
+        list.push(Move::new(from, to, flag));
     }
 }
 
-/// Generate all pseudo-legal moves (or only captures + queen promotions when `tactical_only` is true).
+/// Generate pseudo-legal moves (or captures + queen promotions when `tactical_only`).
 pub fn generate_pseudo_legal(board: &Board, tactical_only: bool) -> MoveList {
     let mut list = MoveList::new();
     let us = board.side_to_move();
@@ -202,89 +199,63 @@ pub fn generate_pseudo_legal(board: &Board, tactical_only: bool) -> MoveList {
 
     // 1. Pawns
     let pawns = board.piece_bb(us, Piece::Pawn);
-    match us {
-        Color::White => {
-            if !tactical_only {
-                let single = (pawns << 8) & empty;
-                let quiet_pushes = single & !Bitboard::RANK_8;
-                for to in quiet_pushes {
-                    let from = Square::new(to.raw() - 8);
-                    list.push(Move::new(from, to, FLAG_QUIET));
-                }
-                let double = ((single & Bitboard::RANK_3) << 8) & empty;
-                for to in double {
-                    let from = Square::new(to.raw() - 16);
-                    list.push(Move::new(from, to, FLAG_DOUBLE_PAWN));
-                }
+    if us == Color::White {
+        let single = (pawns << 8) & empty;
+        if !tactical_only {
+            for to in single & !Bitboard::RANK_8 {
+                list.push(Move::new(Square::new(to.raw() - 8), to, FLAG_QUIET));
             }
-            // Quiet promotions (always included in tactical search too so queen promos aren't missed)
-            let promo_pushes = (pawns << 8) & empty & Bitboard::RANK_8;
-            for to in promo_pushes {
-                let from = Square::new(to.raw() - 8);
-                if tactical_only {
-                    list.push(Move::new(from, to, FLAG_PROMO_Q));
-                } else {
-                    push_promotions(&mut list, from, to, false);
-                }
+            for to in ((single & Bitboard::RANK_3) << 8) & empty {
+                list.push(Move::new(Square::new(to.raw() - 16), to, FLAG_DOUBLE_PAWN));
             }
-            // Captures NW (+7) and NE (+9)
-            let cap_nw = ((pawns & Bitboard::NOT_FILE_A) << 7) & enemy;
-            for to in cap_nw {
-                let from = Square::new(to.raw() - 7);
+        }
+        for to in single & Bitboard::RANK_8 {
+            let from = Square::new(to.raw() - 8);
+            if tactical_only {
+                list.push(Move::new(from, to, FLAG_PROMO_Q));
+            } else {
+                push_promos(&mut list, from, to, false);
+            }
+        }
+        for (caps, delta) in [
+            (((pawns & Bitboard::NOT_FILE_A) << 7) & enemy, 7u8),
+            (((pawns & Bitboard::NOT_FILE_H) << 9) & enemy, 9u8),
+        ] {
+            for to in caps {
+                let from = Square::new(to.raw() - delta);
                 if to.rank() == 7 {
-                    push_promotions(&mut list, from, to, true);
-                } else {
-                    list.push(Move::new(from, to, FLAG_CAPTURE));
-                }
-            }
-            let cap_ne = ((pawns & Bitboard::NOT_FILE_H) << 9) & enemy;
-            for to in cap_ne {
-                let from = Square::new(to.raw() - 9);
-                if to.rank() == 7 {
-                    push_promotions(&mut list, from, to, true);
+                    push_promos(&mut list, from, to, true);
                 } else {
                     list.push(Move::new(from, to, FLAG_CAPTURE));
                 }
             }
         }
-        Color::Black => {
-            if !tactical_only {
-                let single = (pawns >> 8) & empty;
-                let quiet_pushes = single & !Bitboard::RANK_1;
-                for to in quiet_pushes {
-                    let from = Square::new(to.raw() + 8);
-                    list.push(Move::new(from, to, FLAG_QUIET));
-                }
-                let double = ((single & Bitboard::RANK_6) >> 8) & empty;
-                for to in double {
-                    let from = Square::new(to.raw() + 16);
-                    list.push(Move::new(from, to, FLAG_DOUBLE_PAWN));
-                }
+    } else {
+        let single = (pawns >> 8) & empty;
+        if !tactical_only {
+            for to in single & !Bitboard::RANK_1 {
+                list.push(Move::new(Square::new(to.raw() + 8), to, FLAG_QUIET));
             }
-            let promo_pushes = (pawns >> 8) & empty & Bitboard::RANK_1;
-            for to in promo_pushes {
-                let from = Square::new(to.raw() + 8);
-                if tactical_only {
-                    list.push(Move::new(from, to, FLAG_PROMO_Q));
-                } else {
-                    push_promotions(&mut list, from, to, false);
-                }
+            for to in ((single & Bitboard::RANK_6) >> 8) & empty {
+                list.push(Move::new(Square::new(to.raw() + 16), to, FLAG_DOUBLE_PAWN));
             }
-            // Captures SW (-9) and SE (-7)
-            let cap_sw = ((pawns & Bitboard::NOT_FILE_A) >> 9) & enemy;
-            for to in cap_sw {
-                let from = Square::new(to.raw() + 9);
+        }
+        for to in single & Bitboard::RANK_1 {
+            let from = Square::new(to.raw() + 8);
+            if tactical_only {
+                list.push(Move::new(from, to, FLAG_PROMO_Q));
+            } else {
+                push_promos(&mut list, from, to, false);
+            }
+        }
+        for (caps, delta) in [
+            (((pawns & Bitboard::NOT_FILE_A) >> 9) & enemy, 9u8),
+            (((pawns & Bitboard::NOT_FILE_H) >> 7) & enemy, 7u8),
+        ] {
+            for to in caps {
+                let from = Square::new(to.raw() + delta);
                 if to.rank() == 0 {
-                    push_promotions(&mut list, from, to, true);
-                } else {
-                    list.push(Move::new(from, to, FLAG_CAPTURE));
-                }
-            }
-            let cap_se = ((pawns & Bitboard::NOT_FILE_H) >> 7) & enemy;
-            for to in cap_se {
-                let from = Square::new(to.raw() + 7);
-                if to.rank() == 0 {
-                    push_promotions(&mut list, from, to, true);
+                    push_promos(&mut list, from, to, true);
                 } else {
                     list.push(Move::new(from, to, FLAG_CAPTURE));
                 }
@@ -292,126 +263,74 @@ pub fn generate_pseudo_legal(board: &Board, tactical_only: bool) -> MoveList {
         }
     }
 
-    // En passant captures
     if let Some(ep_sq) = board.ep_square() {
-        // Squares from which our pawns attack ep_sq == squares attacked by an enemy pawn on ep_sq
-        let attackers = pawn_attacks(them, ep_sq) & pawns;
-        for from in attackers {
+        for from in pawn_attacks(them, ep_sq) & pawns {
             list.push(Move::new(from, ep_sq, FLAG_EN_PASSANT));
         }
     }
 
-    let target_mask = if tactical_only { enemy } else { !friendly };
+    let mask = if tactical_only { enemy } else { !friendly };
 
-    // 2. Knights
+    // 2. Knights, Bishops, Rooks, Queens
     for from in board.piece_bb(us, Piece::Knight) {
-        let mut moves = knight_attacks(from) & target_mask;
-        while let Some(to) = moves.pop_lsb() {
-            let flag = if enemy.contains(to) {
-                FLAG_CAPTURE
-            } else {
-                FLAG_QUIET
-            };
-            list.push(Move::new(from, to, flag));
-        }
+        push_targets(&mut list, from, knight_attacks(from) & mask, enemy);
     }
-
-    // 3. Bishops
     for from in board.piece_bb(us, Piece::Bishop) {
-        let mut moves = bishop_attacks(from, occ) & target_mask;
-        while let Some(to) = moves.pop_lsb() {
-            let flag = if enemy.contains(to) {
-                FLAG_CAPTURE
-            } else {
-                FLAG_QUIET
-            };
-            list.push(Move::new(from, to, flag));
-        }
+        push_targets(&mut list, from, bishop_attacks(from, occ) & mask, enemy);
     }
-
-    // 4. Rooks
     for from in board.piece_bb(us, Piece::Rook) {
-        let mut moves = rook_attacks(from, occ) & target_mask;
-        while let Some(to) = moves.pop_lsb() {
-            let flag = if enemy.contains(to) {
-                FLAG_CAPTURE
-            } else {
-                FLAG_QUIET
-            };
-            list.push(Move::new(from, to, flag));
-        }
+        push_targets(&mut list, from, rook_attacks(from, occ) & mask, enemy);
     }
-
-    // 5. Queens
     for from in board.piece_bb(us, Piece::Queen) {
-        let mut moves = queen_attacks(from, occ) & target_mask;
-        while let Some(to) = moves.pop_lsb() {
-            let flag = if enemy.contains(to) {
-                FLAG_CAPTURE
-            } else {
-                FLAG_QUIET
-            };
-            list.push(Move::new(from, to, flag));
-        }
+        push_targets(&mut list, from, queen_attacks(from, occ) & mask, enemy);
     }
 
-    // 6. King + Castling
-    if let Some(king_sq) = board.king_square(us) {
-        let mut moves = king_attacks(king_sq) & target_mask;
-        while let Some(to) = moves.pop_lsb() {
-            let flag = if enemy.contains(to) {
-                FLAG_CAPTURE
-            } else {
-                FLAG_QUIET
-            };
-            list.push(Move::new(king_sq, to, flag));
-        }
-
+    // 3. King + Castling
+    if let Some(ksq) = board.king_square(us) {
+        push_targets(&mut list, ksq, king_attacks(ksq) & mask, enemy);
         if !tactical_only {
-            let rights = board.castle_rights();
-            match us {
-                Color::White => {
-                    if rights.has(CastleRights::WK)
-                        && !occ.contains(Square::F1)
-                        && !occ.contains(Square::G1)
-                        && !board.is_square_attacked(Square::E1, Color::Black)
-                        && !board.is_square_attacked(Square::F1, Color::Black)
-                        && !board.is_square_attacked(Square::G1, Color::Black)
-                    {
-                        list.push(Move::new(Square::E1, Square::G1, FLAG_KING_CASTLE));
-                    }
-                    if rights.has(CastleRights::WQ)
-                        && !occ.contains(Square::D1)
-                        && !occ.contains(Square::C1)
-                        && !occ.contains(Square::B1)
-                        && !board.is_square_attacked(Square::E1, Color::Black)
-                        && !board.is_square_attacked(Square::D1, Color::Black)
-                        && !board.is_square_attacked(Square::C1, Color::Black)
-                    {
-                        list.push(Move::new(Square::E1, Square::C1, FLAG_QUEEN_CASTLE));
-                    }
-                }
-                Color::Black => {
-                    if rights.has(CastleRights::BK)
-                        && !occ.contains(Square::F8)
-                        && !occ.contains(Square::G8)
-                        && !board.is_square_attacked(Square::E8, Color::White)
-                        && !board.is_square_attacked(Square::F8, Color::White)
-                        && !board.is_square_attacked(Square::G8, Color::White)
-                    {
-                        list.push(Move::new(Square::E8, Square::G8, FLAG_KING_CASTLE));
-                    }
-                    if rights.has(CastleRights::BQ)
-                        && !occ.contains(Square::D8)
-                        && !occ.contains(Square::C8)
-                        && !occ.contains(Square::B8)
-                        && !board.is_square_attacked(Square::E8, Color::White)
-                        && !board.is_square_attacked(Square::D8, Color::White)
-                        && !board.is_square_attacked(Square::C8, Color::White)
-                    {
-                        list.push(Move::new(Square::E8, Square::C8, FLAG_QUEEN_CASTLE));
-                    }
-                }
+            let r = board.castle_rights();
+            let (wk, wq, e, f, g, d, c, b) = if us == Color::White {
+                (
+                    CastleRights::WK,
+                    CastleRights::WQ,
+                    Square::E1,
+                    Square::F1,
+                    Square::G1,
+                    Square::D1,
+                    Square::C1,
+                    Square::B1,
+                )
+            } else {
+                (
+                    CastleRights::BK,
+                    CastleRights::BQ,
+                    Square::E8,
+                    Square::F8,
+                    Square::G8,
+                    Square::D8,
+                    Square::C8,
+                    Square::B8,
+                )
+            };
+            if r.has(wk)
+                && !occ.contains(f)
+                && !occ.contains(g)
+                && !board.is_square_attacked(e, them)
+                && !board.is_square_attacked(f, them)
+                && !board.is_square_attacked(g, them)
+            {
+                list.push(Move::new(e, g, FLAG_KING_CASTLE));
+            }
+            if r.has(wq)
+                && !occ.contains(d)
+                && !occ.contains(c)
+                && !occ.contains(b)
+                && !board.is_square_attacked(e, them)
+                && !board.is_square_attacked(d, them)
+                && !board.is_square_attacked(c, them)
+            {
+                list.push(Move::new(e, c, FLAG_QUEEN_CASTLE));
             }
         }
     }
@@ -421,55 +340,36 @@ pub fn generate_pseudo_legal(board: &Board, tactical_only: bool) -> MoveList {
 
 /// Generate strictly legal moves for the side to move.
 pub fn generate_legal(board: &Board) -> MoveList {
-    let pseudo = generate_pseudo_legal(board, false);
     let mut legal = MoveList::new();
     let us = board.side_to_move();
-    for &mv in pseudo.as_slice() {
-        let next = board.make_move(mv);
-        if !next.is_king_attacked(us) {
+    for &mv in generate_pseudo_legal(board, false).as_slice() {
+        if !board.make_move(mv).is_king_attacked(us) {
             legal.push(mv);
         }
     }
     legal
 }
 
-/// Generate strictly legal tactical moves (captures and queen promotions).
-pub fn generate_legal_tactical(board: &Board) -> MoveList {
-    let pseudo = generate_pseudo_legal(board, true);
-    let mut legal = MoveList::new();
-    let us = board.side_to_move();
-    for &mv in pseudo.as_slice() {
-        let next = board.make_move(mv);
-        if !next.is_king_attacked(us) {
-            legal.push(mv);
-        }
-    }
-    legal
-}
-
-/// Recursive `perft` node counter for verifying move generation correctness and speed.
+/// Recursive `perft` node counter verifying move generation accuracy and throughput.
 pub fn perft(board: &Board, depth: u32) -> u64 {
     if depth == 0 {
         return 1;
     }
     let pseudo = generate_pseudo_legal(board, false);
     let us = board.side_to_move();
+    let mut nodes = 0u64;
     if depth == 1 {
-        let mut count = 0u64;
+        for &mv in pseudo.as_slice() {
+            if !board.make_move(mv).is_king_attacked(us) {
+                nodes += 1;
+            }
+        }
+    } else {
         for &mv in pseudo.as_slice() {
             let next = board.make_move(mv);
             if !next.is_king_attacked(us) {
-                count += 1;
+                nodes += perft(&next, depth - 1);
             }
-        }
-        return count;
-    }
-
-    let mut nodes = 0u64;
-    for &mv in pseudo.as_slice() {
-        let next = board.make_move(mv);
-        if !next.is_king_attacked(us) {
-            nodes += perft(&next, depth - 1);
         }
     }
     nodes
