@@ -1,0 +1,31 @@
+[package]
+name = "chess"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }
+rand = "0.8"
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+criterion = "0.5"
+cucumber = "0.21"
+futures = "0.3"
+
+[[bin]]
+name = "chess-uci"
+path = "src/bin/chess_uci.rs"
+
+[[bin]]
+name = "chess-arena"
+path = "src/bin/chess_arena.rs"
+
+[[bench]]
+name = "engine_bench"
+harness = false
+
+[[test]]
+name = "cucumber_rules"
+harness = false
