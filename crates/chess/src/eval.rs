@@ -228,7 +228,8 @@ mod tests {
 
     #[test]
     fn extra_queen_scores_strongly_positive() {
-        let b = Board::from_fen("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
+        let b =
+            Board::from_fen("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
         assert!(evaluate(&b) > 800);
     }
 }

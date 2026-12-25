@@ -44,7 +44,11 @@ pub trait SimGame {
     fn legal_actions(&self, state: &Self::State) -> Vec<Self::Action>;
 
     /// Advance `state` by applying `action`. Returns `Err` if illegal.
-    fn apply_action(&self, state: &Self::State, action: &Self::Action) -> Result<Self::State, String>;
+    fn apply_action(
+        &self,
+        state: &Self::State,
+        action: &Self::Action,
+    ) -> Result<Self::State, String>;
 
     /// Returns `Some(outcome)` if `state` is terminal, `None` otherwise.
     fn outcome(&self, state: &Self::State) -> Option<GameOutcome>;
@@ -235,7 +239,11 @@ impl Arena {
         config: &MatchConfig,
         openings: &[G::State],
     ) -> HeadToHeadSummary<G> {
-        assert_eq!(game.num_players(), 2, "head-to-head requires a 2-player game");
+        assert_eq!(
+            game.num_players(),
+            2,
+            "head-to-head requires a 2-player game"
+        );
 
         let mut summary = HeadToHeadSummary {
             agent_a: agent_a.name().to_string(),

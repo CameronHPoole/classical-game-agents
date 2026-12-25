@@ -6,8 +6,7 @@ use chess::movegen::{generate_legal, perft};
 use chess::search::{SearchConfig, Searcher};
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
-const KIWIPETE_FEN: &str =
-    "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+const KIWIPETE_FEN: &str = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
 
 fn bench_movegen_and_eval(c: &mut Criterion) {
     let start = Board::from_fen(STARTPOS_FEN).unwrap();

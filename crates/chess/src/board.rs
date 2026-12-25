@@ -160,7 +160,9 @@ impl Board {
                 }
             }
             if file != 8 {
-                return Err(format!("FEN rank '{rank_str}' has {file} files, expected 8"));
+                return Err(format!(
+                    "FEN rank '{rank_str}' has {file} files, expected 8"
+                ));
             }
         }
 
@@ -352,10 +354,7 @@ impl Board {
             return true;
         }
         let ortho = self.pieces[c][Piece::Rook.index()] | self.pieces[c][Piece::Queen.index()];
-        if !(rook_attacks(sq, occ) & ortho).is_empty() {
-            return true;
-        }
-        false
+        !(rook_attacks(sq, occ) & ortho).is_empty()
     }
 
     #[inline]
@@ -385,8 +384,8 @@ impl Board {
             next.hash ^= ZOBRIST.ep_file[ep.file() as usize];
         }
 
-        let (_, moving_piece) = next.mailbox[from.index()]
-            .expect("make_move called with no piece on from-square");
+        let (_, moving_piece) =
+            next.mailbox[from.index()].expect("make_move called with no piece on from-square");
 
         // Remove captured piece
         let is_capture = mv.is_capture();
@@ -475,7 +474,10 @@ impl Board {
                 return Ok(mv);
             }
         }
-        Err(format!("illegal or unrecognized UCI move '{uci}' in position {}", self.to_fen()))
+        Err(format!(
+            "illegal or unrecognized UCI move '{uci}' in position {}",
+            self.to_fen()
+        ))
     }
 
     /// Returns true for standard FIDE insufficient mating material (K vs K, K+N vs K, K+B vs K,
@@ -566,7 +568,9 @@ mod tests {
     #[test]
     fn incremental_zobrist_matches_full_hash() {
         let mut b = Board::startpos();
-        let line = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1"];
+        let line = [
+            "e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1",
+        ];
         for uci in line {
             let mv = b.parse_uci_move(uci).unwrap();
             b = b.make_move(mv);

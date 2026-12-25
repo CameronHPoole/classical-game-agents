@@ -346,7 +346,10 @@ mod tests {
     #[test]
     fn knight_attacks_center_and_corner() {
         assert_eq!(knight_attacks(Square::A1).count(), 2);
-        assert_eq!(knight_attacks(Square::from_algebraic("d4").unwrap()).count(), 8);
+        assert_eq!(
+            knight_attacks(Square::from_algebraic("d4").unwrap()).count(),
+            8
+        );
     }
 
     #[test]

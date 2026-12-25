@@ -91,6 +91,10 @@ enum Commands {
         /// Maximum plies per game before adjudicating a draw.
         #[arg(long, default_value_t = 250)]
         max_plies: usize,
+
+        /// Optional minimum score rate (0.0..=1.0) required for Agent A; exits non-zero if below.
+        #[arg(long)]
+        min_score: Option<f64>,
     },
 }
 
@@ -111,6 +115,7 @@ fn main() {
             sf_movetime_ms,
             no_openings,
             max_plies,
+            min_score,
         } => run_match(
             opponent,
             games,
@@ -123,6 +128,7 @@ fn main() {
             sf_movetime_ms,
             no_openings,
             max_plies,
+            min_score,
         ),
     }
 }
@@ -150,10 +156,7 @@ fn run_bench(depth: u8) {
             "Tactical",
             "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 w - - 0 8",
         ),
-        (
-            "Endgame",
-            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
-        ),
+        ("Endgame", "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1"),
     ];
 
     let configs: Vec<(&str, SearchConfig)> = vec![
@@ -265,6 +268,7 @@ fn run_match(
     sf_movetime_ms: u64,
     no_openings: bool,
     max_plies: usize,
+    min_score: Option<f64>,
 ) {
     let our_cfg = SearchConfig {
         max_depth: if movetime_ms.is_some() {
@@ -287,10 +291,8 @@ fn run_match(
 
     let mut opp_agent: Box<dyn Agent<ChessGame>> = match opponent {
         OpponentKind::Stockfish => {
-            let mut opts: Vec<(&str, String)> = vec![
-                ("Threads", "1".to_string()),
-                ("Hash", "16".to_string()),
-            ];
+            let mut opts: Vec<(&str, String)> =
+                vec![("Threads", "1".to_string()), ("Hash", "16".to_string())];
             let label = if let Some(elo) = sf_elo {
                 opts.push(("UCI_LimitStrength", "true".to_string()));
                 opts.push(("UCI_Elo", elo.to_string()));
@@ -403,5 +405,25 @@ fn run_match(
             report.plies.len(),
             report.outcome
         );
+    }
+
+    if summary.aborted > 0 {
+        eprintln!(
+            "FAIL: {} game(s) aborted due to illegal move or engine error",
+            summary.aborted
+        );
+        std::process::exit(1);
+    }
+
+    if let Some(threshold) = min_score {
+        let actual = summary.elo_estimate().map(|e| e.score_rate).unwrap_or(0.0);
+        if actual + 1e-9 < threshold {
+            eprintln!(
+                "FAIL: score rate {:.1}% is below required --min-score {:.1}%",
+                actual * 100.0,
+                threshold * 100.0
+            );
+            std::process::exit(1);
+        }
     }
 }

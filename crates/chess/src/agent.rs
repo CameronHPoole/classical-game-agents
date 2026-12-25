@@ -193,7 +193,9 @@ impl Agent<ChessGame> for AlphaBetaAgent {
         legal_actions: &[Move],
         _history: &[Move],
     ) -> Move {
-        let res = self.searcher.search(&state.board, &state.history, |_, _, _, _| {});
+        let res = self
+            .searcher
+            .search(&state.board, &state.history, |_, _, _, _| {});
         self.metrics.moves_played += 1;
         self.metrics.total_nodes += res.stats.total_nodes();
         self.metrics.total_beta_cutoffs += res.stats.beta_cutoffs;
@@ -361,7 +363,11 @@ impl Agent<ChessGame> for ExternalUciAgent {
             format!("position fen {}", state.initial_fen)
         } else {
             let mv_str: Vec<String> = history.iter().map(|m| m.to_uci()).collect();
-            format!("position fen {} moves {}", state.initial_fen, mv_str.join(" "))
+            format!(
+                "position fen {} moves {}",
+                state.initial_fen,
+                mv_str.join(" ")
+            )
         };
         if self.send(&pos_cmd).is_err() {
             return legal_actions[0];
@@ -375,10 +381,7 @@ impl Agent<ChessGame> for ExternalUciAgent {
             return legal_actions[0];
         }
         match self.read_bestmove() {
-            Ok(uci) => state
-                .board
-                .parse_uci_move(&uci)
-                .unwrap_or(legal_actions[0]),
+            Ok(uci) => state.board.parse_uci_move(&uci).unwrap_or(legal_actions[0]),
             Err(_) => legal_actions[0],
         }
     }
@@ -395,14 +398,14 @@ impl Drop for ExternalUciAgent {
 /// engine matches test diverse pawn structures and openings instead of replaying one game.
 pub fn standard_openings() -> Vec<ChessState> {
     let lines: &[&[&str]] = &[
-        &["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"],         // Ruy Lopez
-        &["e2e4", "c7c5", "g1f3", "d7d6"],                 // Sicilian
-        &["d2d4", "d7d5", "c2c4", "e7e6"],                 // Queen's Gambit Declined
-        &["e2e4", "e7e6", "d2d4", "d7d5"],                 // French Defense
-        &["e2e4", "c7c6", "d2d4", "d7d5"],                 // Caro-Kann
+        &["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"], // Ruy Lopez
+        &["e2e4", "c7c5", "g1f3", "d7d6"],         // Sicilian
+        &["d2d4", "d7d5", "c2c4", "e7e6"],         // Queen's Gambit Declined
+        &["e2e4", "e7e6", "d2d4", "d7d5"],         // French Defense
+        &["e2e4", "c7c6", "d2d4", "d7d5"],         // Caro-Kann
         &["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"], // Italian Game
-        &["d2d4", "g8f6", "c2c4", "g7g6"],                 // King's Indian
-        &["c2c4", "e7e5", "b1c3", "g8f6"],                 // English Opening
+        &["d2d4", "g8f6", "c2c4", "g7g6"],         // King's Indian
+        &["c2c4", "e7e5", "b1c3", "g8f6"],         // English Opening
     ];
 
     lines

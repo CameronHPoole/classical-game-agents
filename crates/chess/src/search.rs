@@ -197,10 +197,10 @@ impl Searcher {
         self.killers = [[Move::NULL; 2]; MAX_PLY];
 
         // Age history scores between searches so old heuristics decay cleanly.
-        for side in 0..2 {
-            for from in 0..64 {
-                for to in 0..64 {
-                    self.history[side][from][to] /= 2;
+        for side_table in &mut self.history {
+            for from_table in side_table {
+                for score in from_table {
+                    *score /= 2;
                 }
             }
         }
@@ -550,8 +550,16 @@ impl Searcher {
         scores: &mut [i32; 256],
     ) {
         let side = board.side_to_move().index();
-        let k0 = if ply < MAX_PLY { self.killers[ply][0] } else { Move::NULL };
-        let k1 = if ply < MAX_PLY { self.killers[ply][1] } else { Move::NULL };
+        let k0 = if ply < MAX_PLY {
+            self.killers[ply][0]
+        } else {
+            Move::NULL
+        };
+        let k1 = if ply < MAX_PLY {
+            self.killers[ply][1]
+        } else {
+            Move::NULL
+        };
 
         for (i, &mv) in moves.as_slice().iter().enumerate() {
             if mv == tt_move {
@@ -603,9 +611,9 @@ impl Searcher {
         let len = moves.len();
         let mut best_idx = start;
         let mut best_score = scores[start];
-        for j in (start + 1)..len {
-            if scores[j] > best_score {
-                best_score = scores[j];
+        for (j, &s) in scores.iter().enumerate().take(len).skip(start + 1) {
+            if s > best_score {
+                best_score = s;
                 best_idx = j;
             }
         }

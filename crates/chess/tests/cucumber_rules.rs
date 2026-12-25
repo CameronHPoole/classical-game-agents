@@ -49,7 +49,10 @@ fn given_position(world: &mut ChessWorld, fen: String) {
 #[when(expr = "the move {string} is played")]
 fn when_move_played(world: &mut ChessWorld, uci: String) {
     let state = world.state().clone();
-    let mv = state.board.parse_uci_move(&uci).expect("move should be legal");
+    let mv = state
+        .board
+        .parse_uci_move(&uci)
+        .expect("move should be legal");
     let next = ChessGame
         .apply_action(&state, &mv)
         .expect("apply_action should succeed");
@@ -60,7 +63,10 @@ fn when_move_played(world: &mut ChessWorld, uci: String) {
 fn when_moves_played(world: &mut ChessWorld, line: String) {
     let mut state = world.state().clone();
     for uci in line.split_whitespace() {
-        let mv = state.board.parse_uci_move(uci).expect("move should be legal");
+        let mv = state
+            .board
+            .parse_uci_move(uci)
+            .expect("move should be legal");
         state = ChessGame
             .apply_action(&state, &mv)
             .expect("apply_action should succeed");
@@ -83,7 +89,10 @@ fn then_square_empty(world: &mut ChessWorld, sq: String) {
 
 #[then(expr = "castling rights are {string}")]
 fn then_castling_rights(world: &mut ChessWorld, expected: String) {
-    assert_eq!(world.state().board.castle_rights().to_fen_string(), expected);
+    assert_eq!(
+        world.state().board.castle_rights().to_fen_string(),
+        expected
+    );
 }
 
 #[then(expr = "the move {string} is legal")]

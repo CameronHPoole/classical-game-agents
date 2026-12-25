@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Build, Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit, perft, tactical & Cucumber BDD tests
+        run: cargo test --workspace
+
+      - name: Verify Criterion benchmarks compile & run
+        run: cargo bench -p chess -- --test
+
+  stockfish-bench:
+    name: Stockfish & Search Benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Stockfish
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq stockfish
+
+      - name: Build release chess-arena
+        run: cargo build --release --bin chess-arena
+
+      - name: Run perft, move-ordering ablation & Stockfish match
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Perft 5 (Startpos)"
+            echo '```'
+            ./target/release/chess-arena perft --depth 5
+            echo '```'
+
+            echo "## Alpha-Beta & Move Ordering Ablation (depth 5)"
+            echo '```'
+            ./target/release/chess-arena bench --depth 5
+            echo '```'
+
+            echo "## Match vs Stockfish (Skill Level 0, 6 games, depth 5)"
+            echo '```'
+            ./target/release/chess-arena match \
+              --opponent stockfish \
+              --sf-skill 0 \
+              --sf-movetime-ms 30 \
+              --games 6 \
+              --depth 5 \
+              --min-score 0.60
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

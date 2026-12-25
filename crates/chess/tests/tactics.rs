@@ -54,7 +54,10 @@ fn captures_hanging_queen() {
     let fen = "4k3/ppp5/8/3q4/8/1B6/PPP5/4K3 w - - 0 1";
     let (mv, score) = solve(fen, 3);
     assert_eq!(mv, "b3d5");
-    assert!(score > 300, "expected winning evaluation after winning queen, got {score}");
+    assert!(
+        score > 300,
+        "expected winning evaluation after winning queen, got {score}"
+    );
 }
 
 #[test]
@@ -131,7 +134,10 @@ fn sim_arena_alpha_beta_beats_random_agent() {
 
     let summary = Arena::play_head_to_head(&ChessGame, &mut ab, &mut rnd, &cfg, &[]);
     assert_eq!(summary.aborted, 0);
-    assert_eq!(summary.b_wins, 0, "RandomAgent should not beat depth-2 AlphaBeta");
+    assert_eq!(
+        summary.b_wins, 0,
+        "RandomAgent should not beat depth-2 AlphaBeta"
+    );
     for (_, report) in &summary.games {
         assert!(!matches!(report.outcome, GameOutcome::Aborted(_)));
     }

@@ -27,7 +27,10 @@ pub fn run_uci_loop<R: BufRead, W: Write>(reader: R, mut writer: W) -> io::Resul
             "uci" => {
                 writeln!(writer, "id name {ENGINE_NAME}")?;
                 writeln!(writer, "id author {ENGINE_AUTHOR}")?;
-                writeln!(writer, "option name Hash type spin default 16 min 1 max 512")?;
+                writeln!(
+                    writer,
+                    "option name Hash type spin default 16 min 1 max 512"
+                )?;
                 writeln!(writer, "uciok")?;
                 writer.flush()?;
             }
