@@ -70,14 +70,14 @@ jobs:
             ./target/release/chess-arena bench --depth 5
             echo '```'
 
-            echo "## Match vs Stockfish (Skill Level 0, 6 games, depth 5)"
+            echo "## Match vs Stockfish (UCI_Elo 1500, 6 games, depth 6)"
             echo '```'
             ./target/release/chess-arena match \
               --opponent stockfish \
-              --sf-skill 0 \
-              --sf-movetime-ms 30 \
+              --sf-elo 1500 \
+              --sf-movetime-ms 50 \
               --games 6 \
-              --depth 5 \
-              --min-score 0.60
+              --depth 6 \
+              --min-score 0.65
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"

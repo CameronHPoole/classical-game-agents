@@ -2,7 +2,6 @@
 
 use std::fmt;
 
-/// Side to move or piece owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Color {
@@ -27,16 +26,6 @@ impl Color {
     }
 }
 
-impl fmt::Display for Color {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Color::White => write!(f, "white"),
-            Color::Black => write!(f, "black"),
-        }
-    }
-}
-
-/// Chess piece kind (without color).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Piece {
@@ -58,11 +47,21 @@ impl Piece {
         Piece::King,
     ];
 
-    pub const PROMOTIONS: [Piece; 4] = [Piece::Knight, Piece::Bishop, Piece::Rook, Piece::Queen];
-
     #[inline]
     pub const fn index(self) -> usize {
         self as usize
+    }
+
+    #[inline]
+    pub const fn from_u8(v: u8) -> Piece {
+        match v {
+            0 => Piece::Pawn,
+            1 => Piece::Knight,
+            2 => Piece::Bishop,
+            3 => Piece::Rook,
+            4 => Piece::Queen,
+            _ => Piece::King,
+        }
     }
 
     pub const fn from_fen_char(c: char) -> Option<(Color, Piece)> {
@@ -109,8 +108,7 @@ impl Piece {
     }
 }
 
-/// Board square indexed `0..64` in Little-Endian Rank-File (LERF) order:
-/// `a1 = 0, b1 = 1, ..., h1 = 7, a2 = 8, ..., h8 = 63`.
+/// Board square indexed `0..64` in LERF order (`a1=0 .. h1=7, a2=8 .. h8=63`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Square(u8);
 
@@ -123,7 +121,6 @@ impl Square {
     pub const F1: Square = Square(5);
     pub const G1: Square = Square(6);
     pub const H1: Square = Square(7);
-
     pub const A8: Square = Square(56);
     pub const B8: Square = Square(57);
     pub const C8: Square = Square(58);
@@ -141,7 +138,6 @@ impl Square {
 
     #[inline]
     pub const fn from_coords(file: u8, rank: u8) -> Square {
-        debug_assert!(file < 8 && rank < 8);
         Square(rank * 8 + file)
     }
 
@@ -165,42 +161,37 @@ impl Square {
         self.0 >> 3
     }
 
-    /// Flip vertically (a1 <-> a8) for Black's perspective in PST tables.
     #[inline]
     pub const fn flip_rank(self) -> Square {
         Square(self.0 ^ 56)
     }
 
     pub fn from_algebraic(s: &str) -> Option<Square> {
-        let bytes = s.as_bytes();
-        if bytes.len() != 2 {
+        let b = s.as_bytes();
+        if b.len() != 2 {
             return None;
         }
-        let file = bytes[0].checked_sub(b'a')?;
-        let rank = bytes[1].checked_sub(b'1')?;
-        if file < 8 && rank < 8 {
-            Some(Square::from_coords(file, rank))
-        } else {
-            None
-        }
+        let (f, r) = (b[0].checked_sub(b'a')?, b[1].checked_sub(b'1')?);
+        (f < 8 && r < 8).then(|| Square::from_coords(f, r))
     }
 
     pub fn to_algebraic(self) -> String {
-        let file = (b'a' + self.file()) as char;
-        let rank = (b'1' + self.rank()) as char;
-        format!("{file}{rank}")
+        let mut s = String::with_capacity(2);
+        s.push((b'a' + self.file()) as char);
+        s.push((b'1' + self.rank()) as char);
+        s
     }
 }
 
 impl fmt::Debug for Square {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.to_algebraic())
+        f.write_str(&self.to_algebraic())
     }
 }
 
 impl fmt::Display for Square {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.to_algebraic())
+        f.write_str(&self.to_algebraic())
     }
 }
 
@@ -214,7 +205,6 @@ impl CastleRights {
     pub const WQ: u8 = 0b0010;
     pub const BK: u8 = 0b0100;
     pub const BQ: u8 = 0b1000;
-    pub const ALL: CastleRights = CastleRights(0b1111);
 
     #[inline]
     pub const fn has(self, flag: u8) -> bool {
@@ -236,17 +226,15 @@ impl CastleRights {
             return "-".to_string();
         }
         let mut out = String::with_capacity(4);
-        if self.has(Self::WK) {
-            out.push('K');
-        }
-        if self.has(Self::WQ) {
-            out.push('Q');
-        }
-        if self.has(Self::BK) {
-            out.push('k');
-        }
-        if self.has(Self::BQ) {
-            out.push('q');
+        for (flag, ch) in [
+            (Self::WK, 'K'),
+            (Self::WQ, 'Q'),
+            (Self::BK, 'k'),
+            (Self::BQ, 'q'),
+        ] {
+            if self.has(flag) {
+                out.push(ch);
+            }
         }
         out
     }
@@ -257,13 +245,13 @@ impl CastleRights {
         }
         let mut bits = 0u8;
         for ch in s.chars() {
-            match ch {
-                'K' => bits |= Self::WK,
-                'Q' => bits |= Self::WQ,
-                'k' => bits |= Self::BK,
-                'q' => bits |= Self::BQ,
+            bits |= match ch {
+                'K' => Self::WK,
+                'Q' => Self::WQ,
+                'k' => Self::BK,
+                'q' => Self::BQ,
                 _ => return Err(format!("invalid castling char '{ch}'")),
-            }
+            };
         }
         Ok(CastleRights(bits))
     }
