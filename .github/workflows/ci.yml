@@ -36,7 +36,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Verify Criterion benchmarks compile & run
-        run: cargo bench -p chess -- --test
+        run: cargo bench --workspace -- --test
 
   stockfish-bench:
     name: Stockfish & Search Benchmark
@@ -79,5 +79,63 @@ jobs:
               --games 6 \
               --depth 6 \
               --min-score 0.65
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  catan-bench:
+    name: Catan Benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release catan-arena
+        run: cargo build --release --bin catan-arena
+
+      - name: Run Catan rollout/AB ablation & seat-rotated match gates
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Catan Rollouts & Expectiminimax AB Ablation (depth 3)"
+            echo '```'
+            ./target/release/catan-arena bench --depth 3 --rollout-games 100
+            echo '```'
+
+            echo "## Gate: Cognitive(d=2) vs 3x Random (4P, 16 games, min 80%)"
+            echo '```'
+            ./target/release/catan-arena match \
+              --agent cognitive \
+              --opponents random \
+              --players 4 \
+              --games 16 \
+              --depth 2 \
+              --min-winrate 0.80
+            echo '```'
+
+            echo "## Gate: ISMCTS(sims=80) vs 3x Random (4P, 8 games, min 75%)"
+            echo '```'
+            ./target/release/catan-arena match \
+              --agent ismcts \
+              --opponents random \
+              --players 4 \
+              --games 8 \
+              --sims 80 \
+              --min-winrate 0.75
+            echo '```'
+
+            echo "## Ablation: Cognitive(d=2) vs Static AlphaBeta(d=2) (2P, 20 games)"
+            echo '```'
+            ./target/release/catan-arena match \
+              --agent cognitive \
+              --opponents ab \
+              --players 2 \
+              --games 20 \
+              --depth 2 \
+              --opp-depth 2
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"

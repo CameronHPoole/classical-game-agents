@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/sim",
     "crates/chess",
+    "crates/catan",
 ]
 
 [workspace.package]
