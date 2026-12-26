@@ -3,6 +3,7 @@
 //! stochastic games like Catan).
 
 pub mod elo;
+pub mod rng;
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -110,7 +111,7 @@ pub struct Arena;
 impl Arena {
     pub fn play_game<G: SimGame>(
         game: &G,
-        agents: &mut [&mut dyn Agent<G>],
+        agents: &mut [&mut (dyn Agent<G> + '_)],
         start_state: Option<G::State>,
         max_plies: usize,
     ) -> GameReport<G> {
@@ -227,5 +228,104 @@ impl Arena {
             s.games.push((a_seat, report));
         }
         s
+    }
+
+    /// Play an N-player tournament with seat rotation so every agent plays equally across
+    /// all seats (`0..num_players`). When `rotate_seats` is true, each group of `N` games
+    /// shares the same `board_index = game_idx / N` so seat and board luck cancel out.
+    pub fn play_multiplayer_tournament<G, F>(
+        game: &G,
+        agents: &mut [&mut (dyn Agent<G> + '_)],
+        num_games: usize,
+        max_plies: usize,
+        rotate_seats: bool,
+        mut state_for_board: F,
+    ) -> MultiplayerSummary
+    where
+        G: SimGame,
+        F: FnMut(usize) -> G::State,
+    {
+        let n = game.num_players();
+        assert_eq!(agents.len(), n, "expected {n} agents, got {}", agents.len());
+
+        let mut summary = MultiplayerSummary {
+            agent_names: agents.iter().map(|a| a.name().to_string()).collect(),
+            wins: vec![0; n],
+            seat_wins: vec![vec![0; n]; n],
+            draws: 0,
+            aborted: 0,
+            total_plies: 0,
+            total_time: vec![Duration::ZERO; n],
+            games_played: num_games,
+        };
+
+        let mut cached_board_idx = usize::MAX;
+        let mut cached_state: Option<G::State> = None;
+
+        for game_idx in 0..num_games {
+            let shift = if rotate_seats { game_idx % n } else { 0 };
+            let board_idx = if rotate_seats { game_idx / n } else { game_idx };
+            if board_idx != cached_board_idx {
+                cached_state = Some(state_for_board(board_idx));
+                cached_board_idx = board_idx;
+            }
+            let start = cached_state.clone();
+
+            // Rotate the agent slice right by `shift` so agent `a` sits at `(a + shift) % n`.
+            agents.rotate_right(shift);
+            let report = Self::play_game(game, agents, start, max_plies);
+            agents.rotate_left(shift);
+
+            summary.total_plies += report.plies;
+            for (seat, &t) in report.total_time_by_player.iter().enumerate().take(n) {
+                let agent_idx = (seat + n - shift) % n;
+                summary.total_time[agent_idx] += t;
+            }
+
+            match &report.outcome {
+                GameOutcome::Winner(win_seat) => {
+                    let agent_idx = (*win_seat + n - shift) % n;
+                    summary.wins[agent_idx] += 1;
+                    summary.seat_wins[agent_idx][*win_seat] += 1;
+                }
+                GameOutcome::Draw(_) => summary.draws += 1,
+                GameOutcome::Aborted(_) | GameOutcome::Scores(_) => summary.aborted += 1,
+            }
+        }
+
+        summary
+    }
+}
+
+/// Aggregate scoreboard for an N-player seat-rotated tournament.
+#[derive(Debug, Clone)]
+pub struct MultiplayerSummary {
+    pub agent_names: Vec<String>,
+    pub wins: Vec<usize>,
+    /// `seat_wins[agent_idx][seat]`
+    pub seat_wins: Vec<Vec<usize>>,
+    pub draws: usize,
+    pub aborted: usize,
+    pub total_plies: usize,
+    pub total_time: Vec<Duration>,
+    pub games_played: usize,
+}
+
+impl MultiplayerSummary {
+    pub fn win_rate(&self, agent_idx: usize) -> f64 {
+        let completed = self.games_played.saturating_sub(self.aborted);
+        if completed == 0 {
+            0.0
+        } else {
+            self.wins[agent_idx] as f64 / completed as f64
+        }
+    }
+
+    pub fn avg_plies(&self) -> f64 {
+        if self.games_played == 0 {
+            0.0
+        } else {
+            self.total_plies as f64 / self.games_played as f64
+        }
     }
 }

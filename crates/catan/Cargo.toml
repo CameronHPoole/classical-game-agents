@@ -1,0 +1,25 @@
+[package]
+name = "catan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }
+
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false }
+cucumber = "0.21"
+futures-executor = "0.3"
+
+[[bin]]
+name = "catan-arena"
+path = "src/bin/catan_arena.rs"
+
+[[bench]]
+name = "catan_bench"
+harness = false
+
+[[test]]
+name = "cucumber_catan_rules"
+harness = false
